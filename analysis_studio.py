@@ -190,6 +190,23 @@ def identify(payload):
     return {'candidates': sorted(results, key=lambda x: x['score'], reverse=True), 'info': info}
 
 
+def get_recording(payload):
+    pid = person_id(payload.get('person_id'))
+    rid = person_id(payload.get('recording_id'))
+    person = next((p for p in index()['people'] if p['id'] == pid), None)
+    if not person or not any(item['id'] == rid for item in person['recordings']):
+        raise ValueError('Запись не найдена в базе.')
+    path = database / 'people' / pid / (rid + '.csv')
+    with path.open(newline='', encoding='utf-8') as fp:
+        reader = csv.DictReader(fp)
+        rows = []
+        for row in reader:
+            if len(rows) >= 150000:
+                raise ValueError('Файл слишком большой.')
+            rows.append([int(row['sequence']), int(row['elapsed_us']), float(row['adc_raw'])])
+    return {'rows': rows, 'person': person['name']}
+
+
 page = (ROOT / 'firmware/ECG_StickS3/page.h').read_text().split('R"PAGE(', 1)[1].rsplit(')PAGE";', 1)[0]
 extra = (ROOT / 'studio_analysis.html').read_text().replace('__TOKEN__', token)
 page = page.replace('</head>', '<meta name="color-scheme" content="dark"></head>').replace('<div class="footer">', extra + '<div class="footer">')
@@ -237,6 +254,7 @@ class Handler(BaseHTTPRequestHandler):
                     result = {'database': str(database), 'people': data['people']}
                 elif self.path == '/local/enroll': result = enroll(payload)
                 elif self.path == '/local/identify': result = identify(payload)
+                elif self.path == '/local/recording': result = get_recording(payload)
                 else: return self.respond(404, {'error': 'Not found'})
             self.respond(200, result)
         except (ValueError, OSError, json.JSONDecodeError) as exc: self.respond(400, {'error': str(exc)})

@@ -9,4 +9,15 @@
     <div class="studio-box"><h3>Сравнить с базой</h3><p>Покажем самых похожих людей. Для вывода «совпадение не найдено» сначала нужен порог, проверенный на ваших записях.</p><div class="studio-stack"><button id="identify">Сравнить сигнал</button><div class="studio-field"><input id="score-threshold" type="number" min="-1" max="1" step="0.001" placeholder="Проверенный порог (необязательно)" aria-label="Проверенный порог совпадения"></div></div><div id="analysis-result" class="studio-result" aria-live="polite" hidden></div></div>
     <div class="studio-box"><h3>Источник сигнала</h3><p>По умолчанию используется текущая запись из вкладки. Можно выбрать ранее сохранённый CSV ECG Studio.</p><label class="studio-file">Загрузить CSV <input id="import-csv" type="file" accept=".csv,text/csv"></label><p class="studio-subtle" id="source-status">Источник: текущая запись</p><button class="secondary" id="clear-import" hidden>Использовать текущую запись</button><p class="studio-subtle">Результат — оценка сходства, не вероятность личности. Система не проверена для контроля доступа.</p></div>
   </div>
+  <div class="studio-box" style="margin-top:14px">
+    <h3>Графики из базы</h3>
+    <p>Выберите человека и запись. Можно наложить текущий или загруженный сигнал.</p>
+    <div class="studio-field"><select id="graph-person" aria-label="Выберите человека"><option value="">Выберите человека</option></select><select id="graph-recording" aria-label="Выберите запись"><option value="">Выберите запись</option></select><button class="secondary" id="graph-load">Показать график</button></div>
+    <div id="graph-view" hidden>
+      <div class="timeline"><label><input id="graph-overlay" type="checkbox"> Наложить сигнал</label><label for="graph-window">Окно записи</label><input id="graph-window" type="range" min="0" max="0" value="0" step="0.1"><output id="graph-window-label">0 с</output></div>
+      <canvas id="database-plot" style="width:100%;height:230px" aria-label="Графики сигналов"></canvas>
+      <p class="studio-subtle"><span style="color:#bc302d">●</span> Запись из базы &nbsp; <span style="color:#215fbe">●</span> Текущий сигнал</p>
+      <p class="studio-subtle">Сигналы масштабируются отдельно; начало записей не выравнивается по ударам.</p>
+    </div>
+  </div>
 </section>
