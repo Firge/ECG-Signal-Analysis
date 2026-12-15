@@ -209,7 +209,7 @@ def get_recording(payload):
 
 page = (ROOT / 'firmware/ECG_StickS3/page.h').read_text().split('R"PAGE(', 1)[1].rsplit(')PAGE";', 1)[0]
 extra = (ROOT / 'studio_analysis.html').read_text().replace('__TOKEN__', token)
-page = page.replace('</head>', '<meta name="color-scheme" content="dark"></head>').replace('<div class="footer">', extra + '<div class="footer">')
+page = page.replace('</head>', '<meta name="color-scheme" content="light"></head>').replace('<div class="footer">', extra + '<div class="footer">')
 page = page.replace('</body>', '<script src="/analysis.js"></script></body>')
 
 class Handler(BaseHTTPRequestHandler):

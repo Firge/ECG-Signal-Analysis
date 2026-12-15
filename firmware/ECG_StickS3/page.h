@@ -2,8 +2,69 @@
 const char PAGE[] PROGMEM = R"PAGE(<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ECG Studio</title>
 <style>
-:root{color-scheme:dark;--bg:#08111c;--panel:#101d2c;--muted:#8fa4b8;--teal:#51e6c1;--red:#ff6677}*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 75% -20%,#193c48,transparent 45%),var(--bg);color:#eaf4f5;font:15px system-ui,-apple-system,sans-serif}.wrap{max-width:1120px;margin:auto;padding:36px 24px}header{display:flex;justify-content:space-between;align-items:center;margin-bottom:32px}.brand{font-weight:750;letter-spacing:.08em}.brand span{color:var(--teal)}.pill{border:1px solid #2b4352;border-radius:99px;color:var(--muted);padding:8px 13px;font-size:12px}.hero h1{font-size:clamp(28px,5vw,46px);margin:0 0 8px;letter-spacing:-.04em}.hero p,.sub{color:var(--muted);line-height:1.55}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:26px 0 16px}.card,.chart{background:rgba(16,29,44,.95);border:1px solid #26394a;border-radius:16px;padding:20px}.label{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted)}.value{font-size:22px;font-weight:650;margin-top:8px}.filters{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.filter{display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid #2b4352;border-radius:9px;color:#c5d6dd;font-size:13px;cursor:pointer}.filter input{accent-color:#51e6c1;width:16px;height:16px}.timeline{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin-top:15px}.timeline label{color:#c5d6dd;font-size:13px}.timeline input{accent-color:#51e6c1;width:min(240px,45vw)}.timeline output{color:#51e6c1;font-variant-numeric:tabular-nums;min-width:40px}.chart-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.chart h2{font-size:17px;margin:0}.chart .sub{font-size:12px;margin:5px 0 0}canvas{width:100%;height:280px;margin-top:18px;border-radius:9px;background:#f6fbfa}.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:20px}button{border:0;border-radius:10px;padding:13px 20px;background:var(--teal);color:#06251f;font-weight:750;cursor:pointer}button.stop{background:var(--red);color:#2c090e}button.secondary{background:#263b4b;color:#eaf4f5}button:disabled{opacity:.45;cursor:default}.hint{font-size:13px;color:var(--muted);line-height:1.5}.alert{color:#ffd184}.footer{margin-top:24px;color:#71899a;font-size:12px;line-height:1.6}@media(max-width:600px){.wrap{padding:24px 16px}.stats{grid-template-columns:1fr 1fr}canvas{height:220px}}
-</style></head><body><main class="wrap"><header><div class="brand"><span>♥</span> ECG STUDIO</div><div class="pill" id="connection">Подключение…</div></header><section class="hero"><h1>Сигнал в реальном времени</h1><p>Учебная запись с M5Stick S3 и датчика ЭКГ</p></section><div class="stats"><div class="card"><div class="label">Режим</div><div class="value" id="mode">Ожидание</div></div><div class="card"><div class="label">Пульс · оценка</div><div class="value" id="bpm">— <small style="font-size:12px;color:#8fa4b8">уд/мин</small></div><div class="sub" id="bpm-status" style="font-size:11px">Ожидание сигнала</div></div><div class="card"><div class="label">Частота выборки</div><div class="value">250 Гц</div></div><div class="card"><div class="label">Длительность записи</div><div class="value" id="duration">00:00</div></div></div><section class="chart"><div class="chart-head"><div><h2 id="chart-title">ЭКГ · сигнал</h2><p class="sub" id="chart-subtitle">Последние 8 секунд · относительный масштаб</p></div><div class="pill" id="adc">ADC —</div></div><canvas id="plot"></canvas><div class="timeline"><button id="pause-chart" class="secondary" type="button" aria-pressed="false">Пауза графика</button><label for="window-seconds">Окно по времени</label><input id="window-seconds" type="range" min="2" max="20" step="1" value="8" aria-label="Длина окна в секундах"><output id="window-label" for="window-seconds">8 с</output><span class="hint" id="pause-hint">Пауза останавливает график, не запись</span></div><div class="filters"><label class="filter"><input type="checkbox" id="ecg-filter" checked> ЭКГ · Баттерворт 0,5–40 Гц</label><label class="filter"><input type="checkbox" id="highpass"> Убрать дрейф · 0,5 Гц</label><label class="filter"><input type="checkbox" id="lowpass"> Уменьшить шум · 35 Гц</label><label class="filter"><input type="checkbox" id="notch"> Сетевая помеха · 50 Гц</label></div><div class="hint" style="margin-top:8px">Учебная обработка: фильтр может менять форму волны. CSV содержит исходный сигнал; пульс рассчитывается отдельно.</div><div class="actions"><button id="bleconnect" class="secondary" style="display:none">Подключить Bluetooth</button><button id="record" disabled>Начать запись</button><button class="secondary" id="download" disabled>Скачать CSV</button><span class="hint" id="count">Запись сохраняется в этой вкладке.</span></div><p class="hint alert" id="warning"></p></section><details class="card" style="margin-top:16px"><summary>Подключить плату к домашней Wi-Fi-сети</summary><p class="hint">Сеть должна работать на частоте 2,4 ГГц. После сохранения подключите ноутбук обратно к этой сети и откройте LAN-адрес с экрана платы. Используйте доверенную сеть.</p><form id="wifi"><input name="ssid" placeholder="Название Wi-Fi" maxlength="32" required style="padding:12px;border-radius:8px;border:1px solid #405565;background:#08111c;color:white"><input name="password" type="password" placeholder="Пароль сети" maxlength="63" style="padding:12px;border-radius:8px;border:1px solid #405565;background:#08111c;color:white"><button type="submit">Подключить</button></form><p class="hint" id="wifi-status"></p></details><div class="footer">Учебный проект, не медицинский прибор. Во время измерения отключите USB и зарядку; питание только от аккумулятора. Держите вкладку открытой: данные записи хранятся в ней до скачивания.</div></main>
+:root {
+  color-scheme: light;
+  --bg: #f4f6f3;
+  --panel: #ffffff;
+  --text: #243834;
+  --muted: #596e69;
+  --line: #d7e1dc;
+  --teal: #176b60;
+  --teal-hover: #10584e;
+  --teal-soft: #e8f3ed;
+  --red: #a63c43;
+  --red-soft: #faeeee;
+  --focus: #196e9b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.wrap { max-width: 1180px; margin: auto; padding: 32px 28px 48px; }
+header { display: flex; align-items: center; gap: 12px; padding-bottom: 20px; margin-bottom: 30px; border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 9px; color: #284840; font-size: 13px; font-weight: 750; letter-spacing: .1em; white-space: nowrap; }
+.brand span { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; color: var(--teal); background: var(--teal-soft); border-radius: 9px; font-size: 17px; }
+.pill { border: 1px solid var(--line); border-radius: 99px; background: #f9fbf9; color: var(--muted); padding: 7px 12px; font-size: 12px; white-space: nowrap; }
+.language-picker { margin-left: auto; max-width: 125px; background: var(--panel); color: var(--text); border: 1px solid #c9d8d0; border-radius: 9px; padding: 7px 10px; font: inherit; font-size: 13px; }
+.hero { margin-bottom: 22px; }
+.hero h1 { margin: 0 0 6px; color: #203d35; font-size: clamp(27px, 3.2vw, 38px); line-height: 1.18; letter-spacing: -.035em; font-weight: 700; }
+.hero p, .sub { color: var(--muted); line-height: 1.55; }
+.hero p { margin: 0; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; }
+.card, .chart { background: var(--panel); border: 1px solid var(--line); border-radius: 15px; padding: 20px; }
+.stats .card { padding: 17px 19px; }
+.label { color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .07em; text-transform: uppercase; }
+.value { color: var(--text); font-size: 22px; font-weight: 700; line-height: 1.25; margin-top: 9px; font-variant-numeric: tabular-nums; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
+.filter { display: inline-flex; align-items: center; gap: 8px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 9px; color: #3d5952; background: #f9fbf9; font-size: 13px; cursor: pointer; }
+.filter:hover { border-color: #9ebdb0; background: #f0f7f3; }
+.filter input { accent-color: var(--teal); width: 16px; height: 16px; margin: 0; }
+.timeline { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+.timeline label { color: #435d54; font-size: 13px; }
+.timeline input[type=range] { accent-color: var(--teal); width: min(240px, 45vw); }
+.timeline input[type=checkbox] { accent-color: var(--teal); }
+.timeline output { color: var(--teal); font-weight: 650; font-variant-numeric: tabular-nums; min-width: 40px; }
+.chart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.chart h2 { font-size: 18px; margin: 0; }
+.chart .sub { font-size: 13px; margin: 4px 0 0; }
+canvas { display: block; width: 100%; height: 280px; margin-top: 18px; border: 1px solid #e0ebe5; border-radius: 10px; background: #f9fcfa; }
+.actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+button { border: 1px solid transparent; border-radius: 9px; padding: 11px 17px; background: var(--teal); color: #fff; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+button:not(:disabled):hover { background: var(--teal-hover); }
+button.stop { background: var(--red); color: #fff; }
+button.stop:not(:disabled):hover { background: #883039; }
+button.secondary { background: #f5f8f6; border-color: #cddbd3; color: #315148; }
+button.secondary:not(:disabled):hover { background: #eaf3ed; border-color: #a7c3b4; }
+button:disabled { background: #e5ebe7; border-color: #e5ebe7; color: #74877e; cursor: default; opacity: 1; }
+input:not([type=checkbox]):not([type=range]):not([type=file]), select { color: var(--text); background: #fff; border: 1px solid #c9d8d0; border-radius: 9px; padding: 10px 12px; font: inherit; }
+input::placeholder { color: #758a80; opacity: 1; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.hint { color: var(--muted); font-size: 13px; line-height: 1.55; }
+.alert { color: #9a5c1e; }
+.footer { margin-top: 24px; color: #637a6f; font-size: 12px; line-height: 1.6; }
+details summary { color: #31564b; font-weight: 650; cursor: pointer; }
+#wifi { display: flex; flex-wrap: wrap; gap: 8px; }
+#wifi input { min-width: 170px; }
+@media (max-width: 720px) { .wrap { padding: 22px 16px 36px; } header { gap: 8px; flex-wrap: wrap; } .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } canvas { height: 220px; } }
+</style></head><body><main class="wrap"><header><div class="brand"><span>♥</span> ECG STUDIO</div><div class="pill" id="connection">Подключение…</div></header><section class="hero"><h1>Сигнал в реальном времени</h1><p>Учебная запись с M5Stick S3 и датчика ЭКГ</p></section><div class="stats"><div class="card"><div class="label">Режим</div><div class="value" id="mode">Ожидание</div></div><div class="card"><div class="label">Пульс · оценка</div><div class="value" id="bpm">— <small style="font-size:12px;color:#596e69">уд/мин</small></div><div class="sub" id="bpm-status" style="font-size:11px">Ожидание сигнала</div></div><div class="card"><div class="label">Частота выборки</div><div class="value">250 Гц</div></div><div class="card"><div class="label">Длительность записи</div><div class="value" id="duration">00:00</div></div></div><section class="chart"><div class="chart-head"><div><h2 id="chart-title">ЭКГ · сигнал</h2><p class="sub" id="chart-subtitle">Последние 8 секунд · относительный масштаб</p></div><div class="pill" id="adc">ADC —</div></div><canvas id="plot"></canvas><div class="timeline"><button id="pause-chart" class="secondary" type="button" aria-pressed="false">Пауза графика</button><label for="window-seconds">Окно по времени</label><input id="window-seconds" type="range" min="2" max="20" step="1" value="8" aria-label="Длина окна в секундах"><output id="window-label" for="window-seconds">8 с</output><span class="hint" id="pause-hint">Пауза останавливает график, не запись</span></div><div class="filters"><label class="filter"><input type="checkbox" id="ecg-filter" checked> ЭКГ · Баттерворт 0,5–40 Гц</label><label class="filter"><input type="checkbox" id="highpass"> Убрать дрейф · 0,5 Гц</label><label class="filter"><input type="checkbox" id="lowpass"> Уменьшить шум · 35 Гц</label><label class="filter"><input type="checkbox" id="notch"> Сетевая помеха · 50 Гц</label></div><div class="hint" style="margin-top:8px">Учебная обработка: фильтр может менять форму волны. CSV содержит исходный сигнал; пульс рассчитывается отдельно.</div><div class="actions"><button id="bleconnect" class="secondary" style="display:none">Подключить Bluetooth</button><button id="record" disabled>Начать запись</button><button class="secondary" id="download" disabled>Скачать CSV</button><span class="hint" id="count">Запись сохраняется в этой вкладке.</span></div><p class="hint alert" id="warning"></p></section><details class="card" style="margin-top:16px"><summary>Подключить плату к домашней Wi-Fi-сети</summary><p class="hint">Сеть должна работать на частоте 2,4 ГГц. После сохранения подключите ноутбук обратно к этой сети и откройте LAN-адрес с экрана платы. Используйте доверенную сеть.</p><form id="wifi"><input name="ssid" placeholder="Название Wi-Fi" maxlength="32" required><input name="password" type="password" placeholder="Пароль сети" maxlength="63"><button type="submit">Подключить</button></form><p class="hint" id="wifi-status"></p></details><div class="footer">Учебный проект, не медицинский прибор. Во время измерения отключите USB и зарядку; питание только от аккумулятора. Держите вкладку открытой: данные записи хранятся в ней до скачивания.</div></main>
 <script>
 let cursor=0, initialized=false, busy=false, live=[], recorded=[], recording=false, lostTotal=0, missedFirst=null, missedNow=0, lastOK=0, latestUs=0;
 const useBLE=new URLSearchParams(location.search).has('ble'); let bleCommand=null, bleDevice=null, bleLastSeq=null;
@@ -74,7 +135,7 @@ $('pause-chart').addEventListener('click',()=>{pausedRows=pausedRows===null?live
 function analyse(){
   if(useBLE && Date.now()-lastOK>2500)live=[];
   const result=estimateBpm(chartRows(live,8));
-  $('bpm').innerHTML=(result.bpm===null?'—':result.bpm)+' <small style="font-size:12px;color:#8fa4b8">уд/мин</small>';
+  $('bpm').innerHTML=(result.bpm===null?'—':result.bpm)+' <small style="font-size:12px;color:#596e69">уд/мин</small>';
   $('bpm-status').textContent=result.why;
 }
 for(const id of ['ecg-filter','highpass','lowpass','notch'])$(id).addEventListener('change',()=>{
@@ -115,8 +176,8 @@ function draw(){
     displayRows.forEach((v,i)=>{const x=w-(end-v[1])/(seconds*1e6)*w,y=Math.max(2,Math.min(h-2,h/2-(displayValues[i]-mid)/spread*h*.6));if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)});ctx.stroke();
   }
 }requestAnimationFrame(draw);
-function refresh(){ $('mode').textContent=recording?'● Запись':'Просмотр';$('mode').style.color=recording?'#ff6677':'#51e6c1';$('record').textContent=recording?'Остановить запись':'Начать запись';$('record').className=recording?'stop':'';$('download').disabled=!recorded.length;let sec=recorded.length?Math.floor((recorded.at(-1)[1]-recorded[0][1])/1e6):0;$('duration').textContent=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');$('count').textContent=recorded.length?`Точек в записи: ${recorded.length}. Скачайте CSV до закрытия вкладки.`:'Запись сохраняется в этой вкладке.';let issues=[];if(lostTotal)issues.push(`Потеряно при передаче: ${lostTotal} отсчётов`);if(missedFirst!==null && missedNow>missedFirst)issues.push(`Пропущено платой: ${missedNow-missedFirst} отсчётов`);$('warning').textContent=issues.join(' · ')}
-async function poll(){if(busy)return;busy=true;try{let r=await fetch('/api/data?after='+cursor,{cache:'no-store'});if(!r.ok)throw Error();let d=await r.json();lastOK=Date.now();$('connection').textContent='● Плата подключена';$('connection').style.color='#51e6c1';$('record').disabled=false;if(!initialized){cursor=d.next;initialized=true;recording=d.recording;missedFirst=d.missed;refresh();return}lostTotal+=d.lost;missedNow=d.missed;for(const s of d.samples){if(latestUs && s[1]<latestUs && latestUs-s[1]>2e9){live=[]}latestUs=s[1];live.push(s);if(s[3])recorded.push(s)}if(live.length){let end=live.at(-1)[1];live=live.filter(s=>end-s[1]<=maxWindowUs && end>=s[1]);$('adc').textContent='ADC '+live.at(-1)[2]}cursor=d.next;recording=d.recording;refresh()}catch(e){if(Date.now()-lastOK>1500){$('connection').textContent='● Нет связи с платой';$('connection').style.color='#ffad89';$('record').disabled=true;live=[];analyse()}}finally{busy=false}}if(!useBLE){setInterval(poll,150);poll()} else {
+function refresh(){ $('mode').textContent=recording?'● Запись':'Просмотр';$('mode').style.color=recording?'#a63c43':'#176b60';$('record').textContent=recording?'Остановить запись':'Начать запись';$('record').className=recording?'stop':'';$('download').disabled=!recorded.length;let sec=recorded.length?Math.floor((recorded.at(-1)[1]-recorded[0][1])/1e6):0;$('duration').textContent=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');$('count').textContent=recorded.length?`Точек в записи: ${recorded.length}. Скачайте CSV до закрытия вкладки.`:'Запись сохраняется в этой вкладке.';let issues=[];if(lostTotal)issues.push(`Потеряно при передаче: ${lostTotal} отсчётов`);if(missedFirst!==null && missedNow>missedFirst)issues.push(`Пропущено платой: ${missedNow-missedFirst} отсчётов`);$('warning').textContent=issues.join(' · ')}
+async function poll(){if(busy)return;busy=true;try{let r=await fetch('/api/data?after='+cursor,{cache:'no-store'});if(!r.ok)throw Error();let d=await r.json();lastOK=Date.now();$('connection').textContent='● Плата подключена';$('connection').style.color='#176b60';$('record').disabled=false;if(!initialized){cursor=d.next;initialized=true;recording=d.recording;missedFirst=d.missed;refresh();return}lostTotal+=d.lost;missedNow=d.missed;for(const s of d.samples){if(latestUs && s[1]<latestUs && latestUs-s[1]>2e9){live=[]}latestUs=s[1];live.push(s);if(s[3])recorded.push(s)}if(live.length){let end=live.at(-1)[1];live=live.filter(s=>end-s[1]<=maxWindowUs && end>=s[1]);$('adc').textContent='ADC '+live.at(-1)[2]}cursor=d.next;recording=d.recording;refresh()}catch(e){if(Date.now()-lastOK>1500){$('connection').textContent='● Нет связи с платой';$('connection').style.color='#9a5c1e';$('record').disabled=true;live=[];analyse()}}finally{busy=false}}if(!useBLE){setInterval(poll,150);poll()} else {
   $('bleconnect').style.display='inline-block'; $('connection').textContent='Bluetooth не подключён';
   $('bleconnect').onclick=async()=>{try{
     bleDevice=await navigator.bluetooth.requestDevice({filters:[{services:['54f00001-9a9f-4aa2-b170-2d117753b001']}]});
@@ -128,7 +189,7 @@ async function poll(){if(busy)return;busy=true;try{let r=await fetch('/api/data?
       if(bleLastSeq!==null && seq>bleLastSeq+1)lostTotal+=seq-bleLastSeq-1; bleLastSeq=seq+1;
       for(const row of [[seq,us,v.getUint16(10,true),flags&1],[seq+1,(us+delta)>>>0,v.getUint16(12,true),flags&2?1:0]]){if(latestUs && row[1]<latestUs && latestUs-row[1]>2e9)live=[];latestUs=row[1];live.push(row);if(row[3])recorded.push(row)}
       let end=live.at(-1)[1];while(live.length && (end-live[0][1]>maxWindowUs || end<live[0][1]))live.shift();$('adc').textContent='ADC '+live.at(-1)[2];recording=!!(flags&2);refresh();
-    });await data.startNotifications();bleLastSeq=null;$('record').disabled=false;$('connection').textContent='● Bluetooth подключён';$('connection').style.color='#51e6c1';$('bleconnect').textContent='Переподключить';
+    });await data.startNotifications();bleLastSeq=null;$('record').disabled=false;$('connection').textContent='● Bluetooth подключён';$('connection').style.color='#176b60';$('bleconnect').textContent='Переподключить';
   }catch(e){$('connection').textContent='Ошибка Bluetooth';$('warning').textContent=String(e)}};
 }
 $('record').onclick=async()=>{if(!recording && recorded.length&&!confirm('Начать новую запись? Скачайте текущую запись до продолжения.'))return;if(!recording){recorded=[];lostTotal=0;missedFirst=missedNow}try{if(useBLE){if(!bleCommand)throw Error('Bluetooth отключён');await bleCommand.writeValue(new TextEncoder().encode(recording?'0':'1'))}else{await fetch('/api/record?on='+(recording?'0':'1'),{method:'POST'});await poll()}}catch(e){alert('Нет связи с платой')}};
@@ -202,7 +263,7 @@ $('download').onclick=()=>{if(!recorded.length)return;let first=recorded[0][1], 
   }
   const selector=document.createElement('select');selector.setAttribute('aria-label','Language / 语言 / Язык');
   selector.innerHTML='<option value="ru">Русский</option><option value="en">English</option><option value="zh">中文</option>';
-  selector.value=lang;selector.style.cssText='background:#102433;color:#edf8f7;border:1px solid #385566;border-radius:9px;padding:8px;font:inherit;margin-left:auto;margin-right:10px';
+  selector.value=lang;selector.className='language-picker';
   document.querySelector('header').insertBefore(selector,document.getElementById('connection'));
   const observer=new MutationObserver(records=>{for(const r of records){if(r.type==='characterData')textNode(r.target);else for(const node of r.addedNodes)subtree(node)}});
   observer.observe(document.body,{subtree:true,childList:true,characterData:true});
