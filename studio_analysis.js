@@ -1,7 +1,7 @@
 (() => {
   const el = id => document.getElementById(id);
   const token = el('analysis-studio').dataset.token;
-  let imported = null, working = false, galleryPeople = [], baseRows = null, overlayRows = null;
+  let imported = null, working = false, galleryPeople = [], baseRows = null, overlayRows = null, availableModels = {};
   async function api(path, body) {
     const response = await fetch(path, body === undefined ? {cache:'no-store'} : {
       method:'POST', headers:{'Content-Type':'application/json','X-Studio-Token':token}, body:JSON.stringify(body)
@@ -102,7 +102,10 @@
   }
   async function refreshDatabase() {
     const data=await api('/local/status'); el('db-path').value=data.database;
-    el('db-status').textContent=data.model_available?'База подключена · модель доступна':'Файл модели не найден'; displayPeople(data.people);
+    availableModels=data.models||{cnn:data.model_available};updateModelStatus();displayPeople(data.people);
+  }
+  function updateModelStatus() {
+    el('db-status').textContent=availableModels[el('model-select').value]?'База подключена · модель доступна':'Файл модели не найден';
   }
   function getRows() {
     if (imported) return imported;
@@ -113,22 +116,23 @@
   }
   async function run(fn) {
     if (working) return;
-    working=true; for(const id of ['enroll','identify','db-open']) el(id).disabled=true;
+    working=true; for(const id of ['enroll','identify','db-open','model-select']) el(id).disabled=true;
     try { await fn(); } catch(error) { show(error.message,true); }
-    finally {working=false;for(const id of ['enroll','identify','db-open']) el(id).disabled=false;}
+    finally {working=false;for(const id of ['enroll','identify','db-open','model-select']) el(id).disabled=false;}
   }
-  el('db-open').onclick=()=>run(async()=>{const result=await api('/local/database',{path:el('db-path').value});el('db-path').value=result.database;baseRows=overlayRows=null;el('graph-view').hidden=true;el('graph-source').value='none';el('graph-compare-controls').hidden=true;el('graph-current-refresh').hidden=true;displayPeople(result.people);el('db-status').textContent='База подключена';show('Папка базы подключена.');});
+  el('db-open').onclick=()=>run(async()=>{const result=await api('/local/database',{path:el('db-path').value});el('db-path').value=result.database;baseRows=overlayRows=null;el('graph-view').hidden=true;el('graph-source').value='none';el('graph-compare-controls').hidden=true;el('graph-current-refresh').hidden=true;displayPeople(result.people);updateModelStatus();show('Папка базы подключена.');});
   el('person-select').onchange=()=>{el('person-name').disabled=!!el('person-select').value;};
+  el('model-select').onchange=()=>{el('score-threshold').value='';el('analysis-result').hidden=true;updateModelStatus();};
   el('enroll').onclick=()=>run(async()=>{const rows=getRows(), person_id=el('person-select').value, name=el('person-name').value;
     if(!person_id&&!name.trim()) throw new Error('Укажите имя нового человека.');
     show('Обрабатываем сигнал и сохраняем запись. Первый запуск модели может занять время…');
-    const result=await api('/local/enroll',{rows,person_id,name}); await refreshDatabase();el('person-select').value=result.person.id;el('person-name').disabled=true;
+    const result=await api('/local/enroll',{rows,person_id,name,model:el('model-select').value}); await refreshDatabase();el('person-select').value=result.person.id;el('person-name').disabled=true;
     show(`Запись добавлена: ${result.person.name}. Длительность ${result.info.duration_seconds} с.`);
   });
   el('identify').onclick=()=>run(async()=>{const rows=getRows();const field=el('score-threshold').value.trim();const threshold=field===''?null:Number(field);
     if(threshold!==null&&(!Number.isFinite(threshold)||threshold < -1||threshold > 1))throw new Error('Порог должен быть числом от −1 до 1.');
     show('Сравниваем с базой… Первый запуск модели может занять время.');
-    const result=await api('/local/identify',{rows});const best=result.candidates[0];
+    const result=await api('/local/identify',{rows,model:el('model-select').value});const best=result.candidates[0];
     const decision=threshold===null?'Порог не задан: личность и отсутствие совпадения не определены.':best.score>=threshold?`Кандидат выше заданного порога: ${best.name}.`:'Совпадение не найдено по заданному порогу.';
     show(`${decision}\n\n${result.candidates.map((c,i)=>`${i+1}. ${c.name}: ${c.score.toFixed(4)} · записей: ${c.recordings}`).join('\n')}\n\nСходство не является вероятностью личности.`);el('analysis-result').style.whiteSpace='pre-line';
     el('graph-person').value=best.id;updateGraphRecordings();

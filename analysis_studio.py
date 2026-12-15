@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local BLE ECG acquisition, file-based gallery, and ECGFounder inference."""
+"""Local BLE ECG acquisition, file-based gallery, and ECG model inference."""
 import argparse
 import csv
 import hashlib
@@ -22,6 +22,7 @@ from vendor.ecgfounder.net1d import Net1D
 
 ROOT = Path(__file__).resolve().parent
 WEIGHTS = ROOT / 'models/ecgfounder-1lead.pth'
+CNN_DIR = ROOT / 'ecg-demo-cnn'
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--database', type=Path, default=Path.home() / 'ECG-Studio-Database')
 parser.add_argument('--listen', type=int, default=8766)
@@ -29,12 +30,57 @@ args = parser.parse_args()
 database = args.database.expanduser().resolve()
 token = secrets.token_urlsafe(32)
 lock = threading.RLock()
-model = None
+models = {}
 
 
-def get_model():
-    global model
-    if model is None:
+class ECGEncoder(torch.nn.Module):
+    """Architecture of the teammate's ECGEncoder, from ecg/neural.py."""
+    def __init__(self, classes, embedding_size):
+        super().__init__()
+        self.layers = torch.nn.ModuleList([
+            torch.nn.Conv1d(1, 16, 15, stride=2, padding=7),
+            torch.nn.Conv1d(16, 32, 11, stride=2, padding=5),
+            torch.nn.Conv1d(32, 64, 9, stride=2, padding=4),
+        ])
+        self.projection = torch.nn.Linear(128, embedding_size)
+        self.classifier = torch.nn.Linear(embedding_size, classes)
+
+    def encode(self, signal, lengths):
+        x = signal[:, None, :]
+        for layer in self.layers:
+            x = layer(x).relu()
+            lengths = (lengths + 1) // 2
+            keep = torch.arange(x.shape[-1], device=x.device)[None, :] < lengths[:, None]
+            x = x * keep[:, None, :]
+        average = x.sum(dim=-1) / lengths[:, None]
+        maximum = x.amax(dim=-1)
+        return self.projection(torch.cat([average, maximum], dim=1))
+
+
+def model_id(key):
+    if key == 'founder':
+        return 'ecgfounder-1lead-6edba00'
+    if key != 'cnn':
+        raise ValueError('Неизвестная модель.')
+    weights, config = CNN_DIR / 'model.pt', CNN_DIR / 'training.json'
+    if not weights.is_file() or not config.is_file():
+        raise ValueError('Не найдены файлы CNN: model.pt и training.json.')
+    digest = hashlib.sha256(weights.read_bytes() + config.read_bytes()).hexdigest()[:16]
+    return 'ecg-demo-cnn-v1-' + digest
+
+
+def get_model(key):
+    identity = model_id(key)
+    if identity not in models and key == 'cnn':
+        metadata = json.loads((CNN_DIR / 'training.json').read_text(encoding='utf-8'))
+        if (metadata.get('backbone') != 'cnn' or metadata.get('embedding_size') != 64
+                or not metadata.get('fixed_window_pooling') or metadata.get('window_seconds') != 4
+                or not isinstance(metadata.get('participants'), list) or not metadata['participants']):
+            raise ValueError('Конфигурация CNN не поддерживается.')
+        net = ECGEncoder(len(metadata['participants']), metadata['embedding_size'])
+        net.load_state_dict(torch.load(CNN_DIR / 'model.pt', map_location='cpu', weights_only=True))
+        models[identity] = net.eval()
+    if identity not in models and key == 'founder':
         if not WEIGHTS.is_file():
             raise ValueError('Файл весов модели не найден. Следуйте инструкции в README.')
         net = Net1D(in_channels=1, base_filters=64, ratio=1,
@@ -48,11 +94,11 @@ def get_model():
         result = net.load_state_dict({k: v for k, v in state.items() if not k.startswith('dense.')}, strict=False)
         if set(result.missing_keys) != {'dense.weight', 'dense.bias'} or result.unexpected_keys:
             raise ValueError('Веса не соответствуют архитектуре ECGFounder')
-        model = net.eval()
-    return model
+        models[identity] = net.eval()
+    return models[identity]
 
 
-def prepare(rows):
+def prepare(rows, key='founder'):
     if not isinstance(rows, list) or not 2500 <= len(rows) <= 150000:
         raise ValueError('Нужна запись длительностью не менее 10 секунд (не более 10 минут).')
     a = np.asarray(rows, dtype=np.float64)
@@ -71,26 +117,48 @@ def prepare(rows):
     if duration < 9.99:
         raise ValueError('Запишите не менее 10 секунд сигнала.')
     t = (elapsed - elapsed[0]) / 1e6
-    x = np.interp(np.arange(int(duration * 500)) / 500, t, adc)
-    filtered = sosfiltfilt(butter(3, (1, 30), btype='bandpass', fs=500, output='sos'), x)
+    fs = 250 if key == 'cnn' else 500
+    count = int(duration * fs) + (1 if key == 'cnn' else 0)
+    x = np.interp(np.arange(count) / fs, t, adc)
+    band = (0.5, 40) if key == 'cnn' else (1, 30)
+    filtered = sosfiltfilt(butter(3, band, btype='bandpass', fs=fs, output='sos'), x)
     if np.std(filtered) < 0.1:
         raise ValueError('Сигнал слишком слабый или плоский. Проверьте электроды.')
-    qrs = sosfiltfilt(butter(2, (5, 20), btype='bandpass', fs=500, output='sos'), filtered)
-    energy = np.convolve(np.diff(qrs, prepend=qrs[0]) ** 2, np.ones(40) / 40, mode='same')
-    peaks, _ = find_peaks(energy, distance=140, prominence=max(1e-8, .2 * (np.quantile(energy, .98) - np.median(energy))))
+    qrs = sosfiltfilt(butter(2, (5, 20), btype='bandpass', fs=fs, output='sos'), filtered)
+    window = round(.08 * fs)
+    energy = np.convolve(np.diff(qrs, prepend=qrs[0]) ** 2, np.ones(window) / window, mode='same')
+    peaks, _ = find_peaks(energy, distance=round(.28 * fs), prominence=max(1e-8, .2 * (np.quantile(energy, .98) - np.median(energy))))
     if len(peaks) < 3:
         raise ValueError('Не удалось обнаружить достаточно сердечных циклов. Повторите запись.')
+    if key == 'cnn':
+        filtered = filtered - np.median(filtered)
+        filtered = (filtered / np.sqrt(np.mean(filtered ** 2))).astype(np.float32)
     return filtered, {'duration_seconds': round(duration, 2), 'sample_rate_hz': round(rate, 2), 'samples': len(rows)}
 
 
-def embedding(rows):
-    signal, info = prepare(rows)
+def embedding(rows, key='cnn'):
+    model_id(key)
+    signal, info = prepare(rows, key)
+    net = get_model(key)
+    if key == 'cnn':
+        width, hop = 1000, 500
+        last = max(0, len(signal) - width)
+        starts = sorted(set(range(0, last + 1, hop)) | {last})
+        vectors = []
+        with torch.inference_mode():
+            for offset in range(0, len(starts), 32):
+                windows = np.stack([signal[start:start + width] for start in starts[offset:offset + 32]])
+                values = torch.from_numpy(windows)
+                lengths = torch.full((len(windows),), width, dtype=torch.long)
+                encoded = torch.nn.functional.normalize(net.encode(values, lengths), dim=1)
+                vectors.extend(encoded.numpy())
+        vec = np.mean(vectors, axis=0)
+        return vec / max(np.linalg.norm(vec), 1e-12), info
     width, hop = 5000, 2500
     starts = list(range(0, len(signal) - width + 1, hop))
     if len(signal) - width not in starts:
         starts.append(len(signal) - width)
     vectors = []
-    net = get_model()
     with torch.inference_mode():
         for start in starts:
             win = signal[start:start+width]
@@ -131,6 +199,8 @@ def fingerprint(rows):
 
 
 def enroll(payload):
+    key = payload.get('model', 'cnn')
+    identity = model_id(key)
     data = index()
     chosen = payload.get('person_id')
     name = str(payload.get('name', '')).strip()
@@ -142,7 +212,7 @@ def enroll(payload):
         if not name or len(name) > 100: raise ValueError('Введите имя длиной до 100 символов.')
         person = {'id': str(uuid.uuid4()), 'name': name, 'recordings': []}
         data['people'].append(person)
-    vector, info = embedding(payload.get('rows'))
+    vector, info = embedding(payload.get('rows'), key)
     rec = str(uuid.uuid4())
     folder = database / 'people' / person['id']
     folder.mkdir(parents=True, exist_ok=True)
@@ -155,7 +225,7 @@ def enroll(payload):
             writer.writerows(payload['rows'])
         np.save(vector_path, vector, allow_pickle=False)
         person['recordings'].append({'id': rec, 'created_at': datetime.now(timezone.utc).isoformat(), 'fingerprint': fingerprint(payload['rows']),
-                                     'model': 'ecgfounder-1lead-6edba00', **info})
+                                     'model': identity, **info})
         save_index(data)
     except Exception:
         csv_path.unlink(missing_ok=True)
@@ -165,21 +235,31 @@ def enroll(payload):
 
 
 def identify(payload):
+    key = payload.get('model', 'cnn')
+    identity = model_id(key)
     data = index()
     if not data['people']: raise ValueError('База пуста. Сначала добавьте запись человека.')
     rows = payload.get('rows')
-    prepare(rows)
+    prepare(rows, key)
     query_hash = fingerprint(rows)
     if any(item.get('fingerprint') == query_hash for person in data['people'] for item in person['recordings']):
         raise ValueError('Эта запись уже есть в базе. Для сравнения сделайте новый замер.')
-    vector, info = embedding(rows)
+    vector, info = embedding(rows, key)
     results = []
     for person in data['people']:
         vectors = []
         for item in person['recordings']:
-            if item.get('model') != 'ecgfounder-1lead-6edba00': continue
             path = database / 'people' / person_id(person['id']) / (person_id(item['id']) + '.npy')
-            v = np.load(path, allow_pickle=False)
+            if item.get('model') == identity:
+                v = np.load(path, allow_pickle=False)
+            else:
+                # Re-encode the original recording; embeddings from different models
+                # are never compared or written over the existing files.
+                source = get_recording({'person_id': person['id'], 'recording_id': item['id']})
+                try:
+                    v, _ = embedding(source['rows'], key)
+                except ValueError as exc:
+                    raise ValueError(f'Не удалось обработать запись «{person["name"]}»: {exc}') from exc
             if v.shape != vector.shape or not np.isfinite(v).all(): raise ValueError('Повреждён вектор в базе.')
             vectors.append(v)
         if vectors:
@@ -187,7 +267,7 @@ def identify(payload):
             score = float(np.dot(vector, mean / max(np.linalg.norm(mean), 1e-12)))
             results.append({'id': person['id'], 'name': person['name'], 'score': round(score, 4), 'recordings': len(vectors)})
     if not results: raise ValueError('В базе нет совместимых записей.')
-    return {'candidates': sorted(results, key=lambda x: x['score'], reverse=True), 'info': info}
+    return {'candidates': sorted(results, key=lambda x: x['score'], reverse=True), 'info': info, 'model': key}
 
 
 def get_recording(payload):
@@ -227,7 +307,10 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/analysis.js': self.respond(200, (ROOT / 'studio_analysis.js').read_bytes(), 'text/javascript; charset=utf-8')
         elif path == '/local/status':
             with lock:
-                self.respond(200, {'database': str(database), 'people': index()['people'], 'model_available': WEIGHTS.is_file()})
+                self.respond(200, {'database': str(database), 'people': index()['people'],
+                                   'model_available': (CNN_DIR / 'model.pt').is_file() and (CNN_DIR / 'training.json').is_file(),
+                                   'models': {'cnn': (CNN_DIR / 'model.pt').is_file() and (CNN_DIR / 'training.json').is_file(),
+                                              'founder': WEIGHTS.is_file()}})
         else: self.respond(404, {'error': 'Not found'})
     def do_POST(self):
         global database
