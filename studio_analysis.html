@@ -45,10 +45,11 @@
       <div class="studio-field" id="graph-compare-controls" hidden style="margin-top:10px"><select id="graph-compare-person" aria-label="Выберите человека для сравнения"><option value="">Выберите человека</option></select><select id="graph-compare-recording" aria-label="Выберите запись для сравнения"><option value="">Выберите запись</option></select><button class="secondary" id="graph-compare-load">Добавить для сравнения</button></div>
       <div class="filters"><label class="filter"><input type="checkbox" id="graph-ecg-filter" checked> ЭКГ · Баттерворт 0,5–40 Гц</label><label class="filter"><input type="checkbox" id="graph-highpass"> Убрать дрейф · 0,5 Гц</label><label class="filter"><input type="checkbox" id="graph-lowpass"> Уменьшить шум · 35 Гц</label><label class="filter"><input type="checkbox" id="graph-notch"> Сетевая помеха · 50 Гц</label></div>
       <div class="timeline"><label for="graph-window">Окно записи</label><input id="graph-window" type="range" min="0" max="0" value="0" step="0.1"><output id="graph-window-label">0 с</output></div>
+      <div class="timeline"><label for="graph-shift">Сдвиг синего сигнала</label><input id="graph-shift" type="range" min="-2" max="2" step="0.004" value="0" disabled aria-label="Сдвиг синего сигнала в секундах"><output id="graph-shift-label" for="graph-shift">0.000 с</output><button id="graph-shift-reset" class="secondary" type="button" disabled>Сбросить сдвиг</button><span class="hint">Минус — влево, плюс — вправо</span></div>
       <canvas id="database-plot" style="width:100%;height:230px" aria-label="Графики сигналов"></canvas>
       <p class="studio-subtle"><span style="color:#bc302d">●</span> <span id="graph-base-name" data-i18n-ignore></span> &nbsp; <span id="graph-compare-legend" hidden><span style="color:#215fbe">●</span> <span id="graph-compare-name" data-i18n-ignore></span></span></p>
       <p class="studio-subtle">Фильтры влияют только на график и не меняют записи или результаты модели.</p>
-      <p class="studio-subtle">Сигналы масштабируются отдельно; начало записей не выравнивается по ударам.</p>
+      <p class="studio-subtle">Сигналы масштабируются отдельно; сдвиг настраивается вручную и не меняет записи или результат модели.</p>
     </div>
   </div>
 </section>

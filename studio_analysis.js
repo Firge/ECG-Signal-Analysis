@@ -51,13 +51,17 @@
     return {rawRows,rows,mid,spread,name};
   }
   function updateGraphWindow() {
-    const duration=Math.max(...[baseRows,overlayRows].filter(Boolean).map(data=>(data.rows.at(-1)[1]-data.rows[0][1])/1e6),0);
-    const slider=el('graph-window');slider.max=Math.max(0,duration-10);slider.value=Math.min(Number(slider.value),Number(slider.max));
+    const shift=overlayRows?Number(el('graph-shift').value):0;
+    const length=data=>data?(data.rows.at(-1)[1]-data.rows[0][1])/1e6:0;
+    const slider=el('graph-window'), minimum=Math.floor(Math.min(0,shift)*10)/10, maximum=Math.ceil(Math.max(0,length(baseRows)-10,overlayRows?length(overlayRows)+shift-10:0)*10)/10;
+    slider.min=minimum;slider.max=maximum;slider.value=Math.max(minimum,Math.min(Number(slider.value),maximum));
   }
   function setGraphLabels() {
     el('graph-base-name').textContent=baseRows?.name||'';
     el('graph-compare-legend').hidden=!overlayRows;
     el('graph-compare-name').textContent=overlayRows?.name||'';
+    el('graph-shift').disabled=!overlayRows;
+    el('graph-shift-reset').disabled=!overlayRows;
   }
   function drawDatabaseGraph() {
     if(!baseRows)return;
@@ -70,9 +74,11 @@
     for(let y=0;y<h;y+=23){ctx.moveTo(0,y);ctx.lineTo(w,y)}ctx.stroke();
     const start=Number(el('graph-window').value), duration=10;
     el('graph-window-label').textContent=`${start.toFixed(1)} с`;
-    for(const [data,color] of [[baseRows,'#b7302f'],[overlayRows,'#215fbe']]){
+    const shift=Number(el('graph-shift').value);
+    el('graph-shift-label').textContent=`${shift>0?'+':''}${shift.toFixed(3)} с`;
+    for(const [data,color,offset] of [[baseRows,'#b7302f',0],[overlayRows,'#215fbe',shift]]){
       if(!data)continue;ctx.strokeStyle=color;ctx.lineWidth=1.3;ctx.beginPath();let started=false;
-      for(const row of data.rows){const t=(row[1]-data.rows[0][1])/1e6;if(t<start||t>start+duration)continue;
+      for(const row of data.rows){const t=(row[1]-data.rows[0][1])/1e6+offset;if(t<start||t>start+duration)continue;
         const x=(t-start)*w/duration,y=Math.max(2,Math.min(h-2,h/2-(row[2]-data.mid)/data.spread*h*.6));
         if(!started){ctx.moveTo(x,y);started=true}else ctx.lineTo(x,y);
       }ctx.stroke();
@@ -167,6 +173,8 @@
     drawDatabaseGraph();
   });
   el('graph-window').oninput=drawDatabaseGraph;
+  el('graph-shift').oninput=()=>{updateGraphWindow();drawDatabaseGraph();};
+  el('graph-shift-reset').onclick=()=>{el('graph-shift').value=0;updateGraphWindow();drawDatabaseGraph();};
   window.addEventListener('resize',drawDatabaseGraph);
   refreshDatabase().catch(e=>show(e.message,true));
 })();
