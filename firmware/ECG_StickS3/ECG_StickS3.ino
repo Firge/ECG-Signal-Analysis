@@ -1,4 +1,6 @@
+#if !defined(CONFIG_IDF_TARGET_ESP32C3)
 #include <M5Unified.h>
+#endif
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Preferences.h>
@@ -7,8 +9,15 @@
 #include <BLE2902.h>
 #include "page.h"
 
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+// SuperMini GPIO4 is ADC1_CH4 and remains available with Wi-Fi.
+constexpr int ECG_PIN = 4;
+constexpr char DEVICE_NAME[] = "ECG-C3";
+#else
 // StickS3 Hat2 bus: G1 is an ADC1 pin, usable while Wi-Fi is active.
 constexpr int ECG_PIN = 1;
+constexpr char DEVICE_NAME[] = "ECG-StickS3";
+#endif
 constexpr uint32_t SAMPLE_US = 4000;
 constexpr uint32_t CAPACITY = 4096;
 struct Sample { uint32_t seq, us; uint16_t adc; bool rec; };
@@ -85,13 +94,15 @@ void handleData() {
 }
 void setup() {
   Serial.begin(115200);
+#if !defined(CONFIG_IDF_TARGET_ESP32C3)
   auto cfg = M5.config(); M5.begin(cfg);
   M5.Display.setRotation(1);
+#endif
   analogReadResolution(12); analogSetPinAttenuation(ECG_PIN, ADC_11db);
   uint64_t mac = ESP.getEfuseMac();
   snprintf(wifiPass, sizeof(wifiPass), "ecg%08lX", (unsigned long)(mac & 0xffffffff));
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP("ECG-StickS3", wifiPass, 1, 0, 2);
+  WiFi.softAP(DEVICE_NAME, wifiPass, 1, 0, 2);
   prefs.begin("ecg-wifi", false);
   String ssid = prefs.getString("ssid", "");
   String password = prefs.getString("password", "");
@@ -111,7 +122,7 @@ void setup() {
     server.send(200, "text/plain", "OK");
   });
   server.begin();
-  BLEDevice::init("ECG-StickS3");
+  BLEDevice::init(DEVICE_NAME);
   BLEServer *bleServer = BLEDevice::createServer();
   bleServer->setCallbacks(new ServerEvents());
   BLEService *service = bleServer->createService(SERVICE_UUID);
@@ -125,16 +136,25 @@ void setup() {
   xTaskCreatePinnedToCore(sampler, "ecg", 4096, nullptr, 2, nullptr, 0);
 }
 void loop() {
+#if !defined(CONFIG_IDF_TARGET_ESP32C3)
   M5.update();
   if (M5.BtnA.wasPressed()) {
     portENTER_CRITICAL(&lock); recording = !recording; portEXIT_CRITICAL(&lock);
   }
+#endif
   server.handleClient();
   while (Serial.available()) {
     char c = Serial.read();
     if (c == '0' || c == '1') {
       portENTER_CRITICAL(&lock); recording = (c == '1'); portEXIT_CRITICAL(&lock);
     }
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+    if (c == '?') {
+      Serial.printf("INFO,AP,%s,PASSWORD,%s,SETUP,192.168.4.1\n", DEVICE_NAME, wifiPass);
+      if (WiFi.status() == WL_CONNECTED) Serial.printf("INFO,LAN,%s\n", WiFi.localIP().toString().c_str());
+      else Serial.println("INFO,LAN,NOT_CONNECTED");
+    }
+#endif
   }
   static uint32_t serialCursor = 0;
   uint32_t serialEnd, serialMissed;
@@ -162,6 +182,7 @@ void loop() {
     }
     bleCursor += 2;
   }
+#if !defined(CONFIG_IDF_TARGET_ESP32C3)
   static uint32_t last = 0;
   if (millis() - last >= 300) {
     last = millis();
@@ -179,5 +200,6 @@ void loop() {
     M5.Display.setCursor(8, 80); M5.Display.printf("G1 ADC: %u  |  250 Hz", value);
     M5.Display.setCursor(8, 99); M5.Display.println("BLE + WiFi | Btn: record");
   }
+#endif
   delay(1);
 }
