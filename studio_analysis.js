@@ -140,7 +140,7 @@
     show('Сравниваем с базой… Первый запуск модели может занять время.');
     const result=await api('/local/identify',{rows,model:el('model-select').value});const best=result.candidates[0];
     const decision=threshold===null?'Порог не задан: личность и отсутствие совпадения не определены.':best.score>=threshold?`Кандидат выше заданного порога: ${best.name}.`:'Совпадение не найдено по заданному порогу.';
-    show(`${decision}\n\n${result.candidates.map((c,i)=>`${i+1}. ${c.name}: ${c.score.toFixed(4)} · записей: ${c.recordings}`).join('\n')}\n\nСходство не является вероятностью личности.`);el('analysis-result').style.whiteSpace='pre-line';
+    show(`${decision}\n\nОценка сходства\n${result.candidates.map((c,i)=>`${i+1}. ${c.name}: ${c.score.toFixed(4)} · записей: ${c.recordings}`).join('\n')}`);el('analysis-result').style.whiteSpace='pre-line';
     el('graph-person').value=best.id;updateGraphRecordings();
     const options=el('graph-recording').options;
     if(options.length>1){el('graph-recording').value=options[options.length-1].value;await loadGraph();if(el('graph-source').value==='none'){el('graph-source').value='current';el('graph-current-refresh').hidden=false;useCurrentComparison();}}
